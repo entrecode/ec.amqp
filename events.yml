@@ -5,16 +5,16 @@ info:
   description: This documents all events and commands used in entrecode systems.
 servers:
   production:
-    url: cluster1.entrecode.de
+    url: myrtle-magenta-gull.rmq6.cloudamqp.com
     protocol: amqp
-    description: This is the entrecode RabbitMQ broker.
+    description: This is the RabbitMQ broker used for production.
   stage: 
-    url: cluster1.cachena.entrecode.de
+    url: hippy-coral-armadillo-01.rmq5.cloudamqp.com
     protocol: amqp
-    description: This is the entrecode RabbitMQ broker, staging version.
+    description: This is the RabbitMQ broker used for staging.
 tags:
   - name: PublicAPI
-    description: Events from the Data Manager Public API (Exchange `PublicAPI``)
+    description: Events from the Data Manager Public API (Exchange `PublicAPI`)
   - name: DataManager
     description: Events from the Data Manager API (Exchange `ecAPI`)
   - name: Mail/Push Commands
