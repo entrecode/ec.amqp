@@ -11,6 +11,11 @@ export interface ConnectionOptions {
   reconnectTimeInSeconds?: number;
 }
 
+export interface CloseOptions {
+  /** Max time to wait for in-flight handlers after canceling consumers. Default: 25000 */
+  drainTimeoutMs?: number;
+}
+
 export interface SubscribeOptions {
   noAck?: boolean;
   exchangeType?: string;
@@ -90,7 +95,7 @@ export declare class AmqpConnection {
     durable?: boolean,
   ): Promise<PublishFunction>;
 
-  close(): Promise<void>;
+  close(options?: CloseOptions): Promise<void>;
 }
 
 export declare function createConnection(options: ConnectionOptions): AmqpConnection;
@@ -130,4 +135,4 @@ export declare function publishChannel(
 
 export declare const connectionManager: AmqpConnectionManager;
 
-export declare function gracefulShutdown(): Promise<void>;
+export declare function gracefulShutdown(options?: CloseOptions): Promise<void>;

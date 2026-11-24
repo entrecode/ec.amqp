@@ -183,6 +183,7 @@ You can mix both: use the default connection from config and additional explicit
 | `vhost`                      | `string`   | `''`      | RabbitMQ vhost                                                       |
 | `heartbeatIntervalInSeconds` | `number`   | `60`      | Heartbeat interval                                                   |
 | `reconnectTimeInSeconds`     | `number`   | `10`      | Delay before reconnect attempt after disconnect                      |
+| `shutdownDrainTimeoutMs`     | `number`   | `25000`   | (config only) Max wait for in-flight handlers during shutdown        |
 
 
 ## Configuration
@@ -203,6 +204,7 @@ amqp:
   vhost: entrecode
   heartbeatIntervalInSeconds: 10
   reconnectTimeInSeconds: 5
+  shutdownDrainTimeoutMs: 25000
 ```
 
 ### Environment Variables
@@ -220,6 +222,8 @@ All values can be set via environment variables:
 | `AMQP_VHOST`                         | string                                   |
 | `AMQP_HEARTBEAT_INTERVAL_IN_SECONDS` | number                                   |
 | `AMQP_RECONNECT_TIME_IN_SECONDS`     | number                                   |
+| `AMQP_SHUTDOWN_DRAIN_TIMEOUT_MS`     | number (default: `25000`)                |
+| `AMQP_AUTO_SHUTDOWN_HANDLERS`        | `false` to disable automatic process handlers |
 
 
 ### Testing / Local Development
@@ -243,7 +247,7 @@ All functions use the default connection from config, opened lazily on first cal
 | `publishChannel(exchange[, exchangeType, durable])`                  | `Promise<function>`       | Get a `publish(routingKey, content, type, appID, options)` function.        |
 | `plainChannel(exchange[, exchangeType, durable])`                    | `ChannelWrapper`          | Get a raw channel wrapper.                                                  |
 | `connectionManager`                                                  | `AmqpConnectionManager`   | The underlying amqp-connection-manager instance (lazy, triggers connect).   |
-| `gracefulShutdown()`                                                 | `Promise<void>`           | Close **all** connections (default + all created via `createConnection`).   |
+| `gracefulShutdown([options])`                                        | `Promise<void>`           | Close **all** connections (default + all created via `createConnection`). Optional `{ drainTimeoutMs }`. |
 | `createConnection([name,] options)`                                  | `AmqpConnection`          | Create a new connection, optionally registered under `name`.                |
 | `getConnection(name)`                                                | `AmqpConnection`          | Retrieve a named connection created with `createConnection(name, options)`. |
 
@@ -261,7 +265,7 @@ Returned by `createConnection()`. Has the same consume/publish methods:
 | `publishChannel(exchange[, exchangeType, durable])`                  | `Promise<function>`       | Get a publish function.                          |
 | `plainChannel(exchange[, exchangeType, durable])`                    | `ChannelWrapper`          | Get a raw channel wrapper.                       |
 | `connectionManager`                                                  | `AmqpConnectionManager`   | The underlying amqp-connection-manager instance. |
-| `close()`                                                            | `Promise<void>`           | Close this individual connection.                |
+| `close([options])`                                                   | `Promise<void>`           | Cancel consumers, drain in-flight handlers, then close. Optional `{ drainTimeoutMs }`. |
 
 
 ### Handler Signature
@@ -279,9 +283,43 @@ async (event, properties, { ack, nack }) => { ... }
 
 ## Graceful Shutdown
 
-All connections are automatically closed on `SIGTERM`, `SIGINT`, `SIGHUP`, `uncaughtException`, `unhandledRejection`, and `beforeExit`. Individual connections can also be closed via `connection.close()`.
+On `SIGTERM`, `SIGINT`, `SIGHUP`, `uncaughtException`, and `unhandledRejection`, the module closes all connections. You can also call `gracefulShutdown()` (or `connection.close()`) yourself.
+
+### What the library guarantees
+
+1. **Stop new deliveries** — `cancelAll()` on every tracked consumer channel
+2. **Drain in-flight handlers** — wait until active `workerQueue` / `subscribe` handlers finish (and can still `ack`/`nack`), up to `drainTimeoutMs` (default **25s**, config `amqp.shutdownDrainTimeoutMs` / env `AMQP_SHUTDOWN_DRAIN_TIMEOUT_MS`)
+3. **Close channels and connection** — via amqp-connection-manager
+
+During shutdown, delayed `nack(timeout)` runs **immediately** (no wait) so the nack can still reach the broker before the channel closes. While a handler is running normally, a scheduled `nack(timeout)` keeps the connection in drain until the nack completes (even after the handler returns). A `null` message (consumer cancel notification) is ignored, not treated as an error.
+
+### What the app still must do
+
+- Close your HTTP server / other resources in your own signal handler if needed
+- Ensure Kubernetes `terminationGracePeriodSeconds` is greater than `drainTimeoutMs` plus your app’s own shutdown time
+- Call `process.exit` yourself after your own cleanup when using `AMQP_AUTO_SHUTDOWN_HANDLERS=false`
+
+```js
+process.on('SIGTERM', async () => {
+  await amqp.gracefulShutdown({ drainTimeoutMs: 20000 });
+  // ... close HTTP server, etc.
+  process.exit(0);
+});
+```
+
+### Disabling automatic handlers
+
+Set `AMQP_AUTO_SHUTDOWN_HANDLERS=false` if your app owns process lifecycle (recommended for frameworks that already handle SIGTERM). Then call `gracefulShutdown()` explicitly.
 
 ## Changelog
+
+### 0.19.0 (planned)
+
+- Real graceful shutdown: cancel consumers, drain in-flight handlers (with timeout), then close
+- `nack` during shutdown runs immediately; canceled consumers no longer throw
+- Global shutdown lock; optional `AMQP_AUTO_SHUTDOWN_HANDLERS=false`
+- Removed unreliable `beforeExit` handler
+- Config: `shutdownDrainTimeoutMs` / `AMQP_SHUTDOWN_DRAIN_TIMEOUT_MS`
 
 ### 0.18.0
 
