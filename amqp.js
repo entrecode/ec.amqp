@@ -523,8 +523,14 @@ process.on('uncaughtException', async (err) => {
   process.exit(1);
 });
 
-process.on('unhandledRejection', async () => {
-  console.log('[ec.amqp] unhandledRejection received.');
+// Unhandled rejections: ec.amqp only shuts the process down when nothing else listens. An app with its
+// own unhandledRejection handler decides itself; before, ec.amqp exited first and the app never got to
+// log the reason (ONE-13285). Without any listener Node would exit on its own, so the shutdown stays.
+process.on('unhandledRejection', async (reason) => {
+  console.error('[ec.amqp] unhandledRejection received.', reason);
+  if (process.listenerCount('unhandledRejection') > 1) {
+    return;
+  }
   await gracefulShutdown({ drainTimeoutMs: 0 });
   process.exit(1);
 });

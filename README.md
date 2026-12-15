@@ -289,9 +289,13 @@ By default the connections are closed right away, so a handler that is still run
 - running `workerQueue` and `subscribe` handlers get up to `drainTimeoutMs` to finish (until their returned promise settles),
 - afterwards all connections are closed.
 
-The signal handlers use the configured drain timeout; `uncaughtException` and `unhandledRejection` always close right away. ec.amqp never exits the process on signals: your app keeps its own shutdown order and can `await gracefulShutdown()` (it waits for the same drain) before exiting. Keep the timeout below the grace period of your runtime (Kubernetes: `terminationGracePeriodSeconds`).
+The signal handlers use the configured drain timeout; `uncaughtException` and `unhandledRejection` always close right away. On `unhandledRejection` ec.amqp logs the reason and only closes and exits (code 1) when it is the only listener: an app with its own `unhandledRejection` handler decides itself whether to keep running. ec.amqp never exits the process on signals: your app keeps its own shutdown order and can `await gracefulShutdown()` (it waits for the same drain) before exiting. Keep the timeout below the grace period of your runtime (Kubernetes: `terminationGracePeriodSeconds`).
 
 ## Changelog
+
+### 0.19.1
+
+- `unhandledRejection` logs the reason and no longer closes the connections or exits the process when the app has its own `unhandledRejection` handler. Before, ec.amqp exited first, so the app's handler never got to log anything. Without an app handler nothing changes.
 
 ### 0.19.0
 
