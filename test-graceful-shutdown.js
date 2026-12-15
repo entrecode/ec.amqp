@@ -233,6 +233,53 @@ async function testUnhandledRejection() {
   }
 }
 
+async function testUnhandledRejectionWithAppHandler() {
+  const testScript = `
+    // the app registers its own handler after loading ec.amqp, like hec.dsb-layer does
+    const amqp = require('./amqp.js');
+    let closeCallCount = 0;
+    let appHandlerCalled = false;
+    const originalExit = process.exit;
+
+    amqp.connectionManager.close = function() {
+      closeCallCount++;
+      return Promise.resolve();
+    };
+    process.on('unhandledRejection', () => {
+      appHandlerCalled = true;
+    });
+    process.exit = function(code) {
+      console.error(\`ERROR: ec.amqp exited with \${code} although the app handles rejections\`);
+      originalExit(1);
+    };
+
+    setTimeout(() => {
+      Promise.reject(new Error('Test unhandled rejection'));
+    }, 100);
+
+    setTimeout(() => {
+      if (appHandlerCalled && closeCallCount === 0) {
+        console.log('✓ unhandledRejection with an app handler keeps the process and its connections');
+        originalExit(0);
+      } else {
+        console.error(\`ERROR: appHandlerCalled=\${appHandlerCalled}, closeCallCount=\${closeCallCount}\`);
+        originalExit(1);
+      }
+    }, 500);
+  `;
+
+  const testFile = path.join(__dirname, '.test-unhandled-app.js');
+  fs.writeFileSync(testFile, testScript);
+
+  try {
+    await runTest('unhandledRejectionWithAppHandler', '.test-unhandled-app.js');
+    fs.unlinkSync(testFile);
+  } catch (err) {
+    if (fs.existsSync(testFile)) fs.unlinkSync(testFile);
+    throw err;
+  }
+}
+
 async function testSignal(signal) {
   const testScript = `
     // Load amqp module to register handlers
@@ -395,6 +442,7 @@ async function runAllTests() {
     { name: 'beforeExit', fn: () => testBeforeExit() },
     { name: 'uncaughtException', fn: () => testUncaughtException() },
     { name: 'unhandledRejection', fn: () => testUnhandledRejection() },
+    { name: 'unhandledRejectionWithAppHandler', fn: () => testUnhandledRejectionWithAppHandler() },
     { name: 'SIGTERM', fn: () => testSignal('SIGTERM') },
     { name: 'SIGINT', fn: () => testSignal('SIGINT') },
     { name: 'SIGHUP', fn: () => testSignal('SIGHUP') },
